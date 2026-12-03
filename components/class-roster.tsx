@@ -1,38 +1,20 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
-import type { RosterStudent } from '@/data/students';
+import { useState, type FormEvent } from 'react';
+import { classCodes, type RosterStudent } from '@/data/students';
 import { supabase } from '@/lib/supabase';
 
 type Props = {
   students: RosterStudent[];
   outStudents: RosterStudent[];
-  userId: string;
   onChange: () => Promise<boolean>;
 };
 
-export function ClassRoster({ students, outStudents, userId, onChange }: Props) {
-  const [classes, setClasses] = useState<string[]>([]);
-  const [selectedClass, setSelectedClass] = useState('');
+export function ClassRoster({ students, outStudents, onChange }: Props) {
+  const [selectedClass, setSelectedClass] = useState(classCodes[0]);
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null);
-
-  useEffect(() => {
-    if (!supabase) return;
-    let active = true;
-    void supabase.from('teacher_classes').select('class_code').eq('teacher_id', userId).order('class_code')
-      .then(({ data, error }) => {
-        if (!active) return;
-        if (error) {
-          setFeedback({ text: 'Unable to load class assignments. Refresh the page to try again.', error: true });
-          return;
-        }
-        setClasses(data.map(row => row.class_code));
-        setSelectedClass(data[0]?.class_code ?? '');
-      });
-    return () => { active = false; };
-  }, [userId]);
 
   async function addStudent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,7 +44,7 @@ export function ClassRoster({ students, outStudents, userId, onChange }: Props) 
       const { error } = await supabase.rpc('remove_class_student', { p_student_id: student.id });
       if (error) {
         const message = error.code === '23514' ? 'Check the student back in before removing them.'
-          : error.code === '42501' ? 'You can only remove students from your assigned classes.'
+          : error.code === '42501' ? 'Sign in with the campus password to edit the roster.'
           : 'Unable to remove the student. Refresh the roster before trying again.';
         setFeedback({ text: message, error: true });
         return;
@@ -74,14 +56,12 @@ export function ClassRoster({ students, outStudents, userId, onChange }: Props) 
     }
   }
 
-  if (!classes.length) return feedback ? <p role="alert" className="mb-4 text-red-800">{feedback.text}</p> : null;
-
   const classStudents = students.filter(student => student.classCode === selectedClass)
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <details className="mb-5 rounded-xl bg-white p-4 shadow-card">
-      <summary className="min-h-8 cursor-pointer text-lg font-black text-navy">Manage my class roster</summary>
+      <summary className="min-h-8 cursor-pointer text-lg font-black text-navy">Manage class rosters</summary>
       <label className="mt-4 flex flex-wrap items-center gap-3 font-bold">
         Class
         <select value={selectedClass} disabled={saving} onChange={event => {
@@ -89,7 +69,7 @@ export function ClassRoster({ students, outStudents, userId, onChange }: Props) 
           setName('');
           setFeedback(null);
         }} className="min-h-11 rounded-lg border border-slate-300 px-3">
-          {classes.map(code => <option key={code} value={code}>{code}</option>)}
+          {classCodes.map(code => <option key={code} value={code}>{code}</option>)}
         </select>
       </label>
       <form onSubmit={addStudent} className="mt-3 flex flex-wrap items-end gap-3">

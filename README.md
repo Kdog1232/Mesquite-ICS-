@@ -8,36 +8,26 @@ TypeScript, Tailwind CSS, and Supabase.
 Copy `.env.example` to `.env.local` and configure the Supabase and campus
 sign-in variables. The Next.js server handles the shared campus login.
 
-For an existing tracker database, apply
-`supabase/migrations/20261203_teacher_class_rosters.sql` in the Supabase SQL
-Editor before deploying this app version. It depends on the existing hallway
-tables and the hallway destinations migration. It imports the existing roster
-with its original student IDs so hallway status and history stay linked.
+For an existing tracker database, apply these migrations in order in the
+Supabase SQL Editor before deploying this app version. They depend on the
+existing hallway tables and the hallway destinations migration.
 
-## Teacher roster access
+1. `supabase/migrations/20261203_teacher_class_rosters.sql` imports the existing
+   roster with its original student IDs so hallway status and history stay linked.
+   Skip this step if this migration was already applied.
+2. `supabase/migrations/20261204_shared_campus_rosters.sql` lets authenticated
+   campus staff manage the roster with the shared login.
 
-1. In Supabase **Authentication → Users**, create one email-and-password account per
-   teacher and copy the teacher's user ID. Keep public signups disabled on this
-   staff-only Supabase project.
-2. In the SQL Editor, assign each teacher one row per class they manage. Use the
-   displayed section code for split grades (for example `3A`, `6B`, or `8A`)
-   and the grade code for unsplit grades. Use the teacher's individual user ID
-   for these assignments.
+While the roster table is missing, the tracker uses its pre-migration roster
+and displays a setup message. Class editing requires both migrations.
 
-   ```sql
-   insert into public.teacher_classes (teacher_id, class_code)
-   values ('REPLACE_WITH_TEACHER_USER_ID', '6A')
-   on conflict do nothing;
-   ```
+## Manage class rosters
 
-3. Teachers select **Teacher sign-in**, enter the email and password for their
-   account, then open **Manage my class roster** on the hallway dashboard.
-
-A teacher can add or remove students in their assigned classes. Multiple
-teachers can manage the same class. Students must be checked back in before
-removal. Removal takes the student off the class roster and preserves past
-hallway events. Campus password sign-in continues to provide shared hallway
-monitoring. Leave the shared campus account without class assignments.
+Sign in with the campus password and open **Manage class rosters** on the
+hallway dashboard. Select a class, enter a student's name to add them, or use
+**Remove** next to a student to take them off that class roster.
+Students must be checked back in before removal. Past hallway events are
+preserved. Keep public signups disabled on this staff-only Supabase project.
 
 ## Development
 

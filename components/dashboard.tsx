@@ -44,7 +44,8 @@ export function formatElapsed(seconds: number) {
 
 export function Dashboard({ session }: { session: Session }) {
   const [students, setStudents] = useState<RosterStudent[]>([]);
-  const [rosterState, setRosterState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [rosterState, setRosterState] = useState<'loading' | 'ready' | 'legacy' | 'error'>('loading');
+  const hasLoadedDatabaseRoster = useRef(false);
   const rosterRequest = useRef(0);
   const [statuses, setStatuses] = useState<Statuses>({});
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -81,6 +82,15 @@ export function Dashboard({ session }: { session: Session }) {
         .order('id').range(offset, offset + pageSize - 1);
       if (request !== rosterRequest.current) return !error;
       if (error) {
+        const missingTable = error.code === 'PGRST205' || error.code === '42P01';
+        if (missingTable && !hasLoadedDatabaseRoster.current) {
+          const { legacyRoster } = await import('@/data/legacy-roster');
+          if (request !== rosterRequest.current) return false;
+          setStudents(legacyRoster);
+          setRosterState('legacy');
+          return true;
+        }
+        console.error('Class roster query failed', { code: error.code, message: error.message });
         setRosterState('error');
         return false;
       }
@@ -90,6 +100,7 @@ export function Dashboard({ session }: { session: Session }) {
       }
       if (data.length < pageSize) break;
     }
+    hasLoadedDatabaseRoster.current = true;
     setStudents(roster);
     setRosterState('ready');
     return true;
@@ -145,8 +156,7 @@ export function Dashboard({ session }: { session: Session }) {
       if (!connectionFailedLongEnough) setConnectionState('connecting');
       const nextChannel = client.channel('campus-status')
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'student_status' }, receive)
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'student_status' }, receive)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'class_roster' }, () => { void refreshRoster(); });
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'student_status' }, receive);
       channel = nextChannel;
       nextChannel.subscribe(status => {
         if (stopped || channel !== nextChannel) return;
@@ -189,6 +199,15 @@ export function Dashboard({ session }: { session: Session }) {
       if (activeChannel) void client.removeChannel(activeChannel);
     };
   }, [reconnectAttempt, refetch, refreshRoster]);
+
+  useEffect(() => {
+    if (!supabase || rosterState !== 'ready') return;
+    const client = supabase;
+    const channel = client.channel('class-roster')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'class_roster' }, () => { void refreshRoster(); })
+      .subscribe(status => { if (status === 'SUBSCRIBED') void refreshRoster(); });
+    return () => { void client.removeChannel(channel); };
+  }, [refreshRoster, rosterState]);
 
   const statusFor = useCallback((id: string): LiveStatus => statuses[id] ?? { status: 'IN', destination: null, outAt: null, updatedAt: '' }, [statuses]);
   const elapsedFor = useCallback((id: string) => { const start = statusFor(id).outAt; return start ? Math.max(0, (now - new Date(start).getTime()) / 1000) : 0; }, [now, statusFor]);
@@ -250,7 +269,12 @@ export function Dashboard({ session }: { session: Session }) {
   return <main className="mx-auto max-w-6xl p-4 sm:p-6">
     {selectingDestination && <DestinationSelector studentName={selectingDestination.name} busy={updating.has(selectingDestination.id)} onSelect={chooseDestination} onCancel={() => setSelectingDestination(null)} />}
     <div role="status" aria-live="polite" className={`mb-4 inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm font-black ${connectionIndicator.className}`}>{connectionIndicator.label}</div>
-    <ClassRoster students={students} outStudents={outStudents} userId={session.user.id} onChange={refreshRoster} />
+    {rosterState === 'legacy' ? (
+      <div role="status" className="mb-5 flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 p-4 text-amber-950">
+        <p>Using the existing roster. An administrator must apply the Supabase roster migration to enable class edits.</p>
+        <button onClick={() => void refreshRoster()} className="rounded-lg border border-amber-700 px-3 py-2 font-bold">Check for update</button>
+      </div>
+    ) : <ClassRoster students={students} outStudents={outStudents} onChange={refreshRoster} />}
     {updateError && <p role="alert" className="mb-4 rounded-lg bg-red-100 p-4 font-black text-red-900">{updateError}</p>}
     <section aria-label="Live destination totals" className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8"><button onClick={() => select('OUT')} className="rounded-xl bg-red-700 p-3 text-left text-white shadow"><span className="block text-xs font-black">CURRENTLY OUT</span><span className="text-2xl font-black">{outCount}</span></button>{DESTINATIONS.map(destination => <div key={destination} className="rounded-xl bg-white p-3 shadow"><span className="block truncate text-xs font-black uppercase text-slate-600">{destinationDetails[destination].icon} {destinationDetails[destination].label}</span><span className="text-2xl font-black text-navy">{destinationCounts[destination]}</span></div>)}</section>
     <section className="mb-5 rounded-xl border-2 border-blue-700 bg-blue-50 p-4 shadow-card"><div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-xl font-black text-navy">🚻 RESTROOM STATUS</h2><p className="font-black text-blue-900">{restroomStudents.length} {restroomStudents.length === 1 ? 'STUDENT' : 'STUDENTS'} CURRENTLY OUT</p></div>{restroomStudents.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2">{restroomStudents.map(student => <div key={student.id} className="flex items-center justify-between rounded-lg bg-white p-3"><div><p className="font-black">{student.name}</p><p className="text-sm font-semibold text-slate-600">Grade {student.grade}</p></div><p className="font-mono text-lg font-black text-red-800">{formatElapsed(elapsedFor(student.id))}</p></div>)}</div> : <p className="mt-2 text-sm font-semibold text-slate-600">No students are currently out to the restroom.</p>}</section>

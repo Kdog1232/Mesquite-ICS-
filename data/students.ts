@@ -16,3 +16,5 @@ export const classesByGrade: Partial<Record<(typeof grades)[number], readonly st
 };
 
 export type RosterStudent = Student & { classCode: string };
+
+export const classCodes = grades.flatMap(grade => classesByGrade[grade] ?? [grade]);
