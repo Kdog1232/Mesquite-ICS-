@@ -437,6 +437,21 @@ $function$;
 revoke all on function public.remove_class_student(text) from public, anon;
 grant execute on function public.remove_class_student(text) to authenticated;
 
+-- Some deployments have this signature with a different return type.
+-- PostgreSQL requires dropping it before replacing its return type.
+do $migration$
+begin
+  if exists (
+    select 1
+    from pg_catalog.pg_proc
+    where oid = to_regprocedure('public.set_student_hallway_status(text,text,text,text,text,text)')
+      and prorettype <> 'pg_catalog.void'::regtype
+  ) then
+    drop function public.set_student_hallway_status(text,text,text,text,text,text);
+  end if;
+end
+$migration$;
+
 create or replace function public.set_student_hallway_status(
   p_student_id text,
   p_status text,
