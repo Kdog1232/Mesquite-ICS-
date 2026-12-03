@@ -9,6 +9,8 @@ import { Header } from './header';
 export function StaffApp() {
   const [session, setSession] = useState<Session | null>(null);
   const [checking, setChecking] = useState(true);
+  const [teacherLogin, setTeacherLogin] = useState(false);
+  const [teacherEmail, setTeacherEmail] = useState('');
   const [campusPassword, setCampusPassword] = useState('');
   const [error, setError] = useState(supabaseConfigurationError ?? '');
   const [submitting, setSubmitting] = useState(false);
@@ -40,6 +42,14 @@ export function StaffApp() {
     if (!supabase) return;
     setSubmitting(true); setError('');
     try {
+      if (teacherLogin) {
+        const { data, error: loginError } = await supabase.auth.signInWithPassword({
+          email: teacherEmail.trim(), password: campusPassword,
+        });
+        if (loginError || !data.session) setError('Unable to sign in. Check your teacher email and password.');
+        else { setSession(data.session); setCampusPassword(''); }
+        return;
+      }
       const response = await fetch('/api/auth/campus-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -64,8 +74,9 @@ export function StaffApp() {
       }
     } catch {
       setError('Unable to sign in. Please try again.');
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
   }
 
   async function signOut() {
@@ -79,13 +90,15 @@ export function StaffApp() {
       <form onSubmit={signIn} className="w-full max-w-md rounded-2xl bg-white p-8 shadow-card">
         <p className="text-3xl font-black text-navy">MESQUITE ICS</p>
         <h1 className="mt-1 text-lg font-black tracking-widest text-gold-dark">STAFF ACCESS</h1>
-        <p className="mt-6 text-slate-700">Enter the campus password provided by administration to access the live Hallway Monitor.</p>
-        <label className="mt-6 block font-bold">Campus Password<input required type="password" autoComplete="current-password" value={campusPassword} onChange={(e) => setCampusPassword(e.target.value)} className="mt-2 min-h-12 w-full rounded-lg border px-3 font-normal" /></label>
+        <p className="mt-6 text-slate-700">{teacherLogin ? 'Sign in with your teacher account to manage your assigned class rosters.' : 'Enter the campus password provided by administration to access the live Hallway Monitor.'}</p>
+        {teacherLogin && <label className="mt-6 block font-bold">Teacher email<input required type="email" autoComplete="username" value={teacherEmail} onChange={(e) => setTeacherEmail(e.target.value)} className="mt-2 min-h-12 w-full rounded-lg border px-3 font-normal" /></label>}
+        <label className="mt-6 block font-bold">{teacherLogin ? 'Password' : 'Campus Password'}<input required type="password" autoComplete="current-password" value={campusPassword} onChange={(e) => setCampusPassword(e.target.value)} className="mt-2 min-h-12 w-full rounded-lg border px-3 font-normal" /></label>
         {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 font-bold text-red-800">{error}</p>}
         <button disabled={submitting || !supabase} className="mt-6 min-h-12 w-full rounded-lg bg-navy font-black text-white disabled:opacity-50">{submitting ? 'ENTERING...' : 'ENTER HALLWAY MONITOR'}</button>
+        <button type="button" disabled={submitting} onClick={() => { setTeacherLogin(!teacherLogin); setCampusPassword(''); setError(supabaseConfigurationError ?? ''); }} className="mt-4 min-h-12 w-full rounded-lg border border-navy font-bold text-navy">{teacherLogin ? 'Use campus password' : 'Teacher sign-in'}</button>
       </form>
     </main>
   );
 
-  return <><Header onSignOut={signOut} /><Dashboard session={session} /></>;
+  return <><Header onSignOut={signOut} /><Dashboard key={session.user.id} session={session} /></>;
 }
